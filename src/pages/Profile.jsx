@@ -35,7 +35,7 @@ export default function Profile() {
   const s = member.stats;
   const calendar = Array.from({ length: 28 }, (_, i) => {
     const date = addDays(today, i - 27);
-    return { date, done: Boolean(member.days[date]) };
+    return { date, done: Boolean(member.days[date]), rest: Boolean(member.rests?.[date]) && !member.days[date] };
   });
   const joined = member.joinedAt?.toDate?.();
 
@@ -64,16 +64,17 @@ export default function Profile() {
       <section className="card flex flex-col gap-3 p-4">
         <div className="flex items-baseline justify-between">
           <h2 className="text-[15px] font-bold">Last 4 weeks</h2>
-          <span className="flex items-center gap-1.5 text-xs text-ink-muted">
-            <span className="h-2.5 w-2.5 rounded-sm bg-done" /> checked in
+          <span className="flex items-center gap-3 text-xs text-ink-muted">
+            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-done" /> checked in</span>
+            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-[#F6C77D]" /> rest day</span>
           </span>
         </div>
         <div className="grid grid-cols-7 gap-1.5">
           {calendar.map((d) => (
             <div
               key={d.date}
-              title={`${shortDate(d.date)}: ${d.done ? 'checked in' : 'no check-in'}`}
-              className={`aspect-square max-h-10 rounded-md ${d.done ? 'bg-done' : 'bg-line'} ${d.date === today ? 'ring-2 ring-brand ring-offset-1' : ''}`}
+              title={`${shortDate(d.date)}: ${d.done ? 'checked in' : d.rest ? 'rest day' : 'no check-in'}`}
+              className={`aspect-square max-h-10 rounded-md ${d.done ? 'bg-done' : d.rest ? 'bg-[#F6C77D]' : 'bg-line'} ${d.date === today ? 'ring-2 ring-brand ring-offset-1' : ''}`}
             />
           ))}
         </div>

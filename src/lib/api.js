@@ -1,5 +1,6 @@
 import {
   createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut as fbSignOut,
   updateProfile,
@@ -22,7 +23,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db } from '../firebase.js';
 import { INVITE_DAYS, MAX_MEMBERS } from '../config.js';
-import { lagosDate } from './dates.js';
+import { addDays, lagosDate } from './dates.js';
 
 // ---------- Errors ----------
 
@@ -35,6 +36,7 @@ const AUTH_MESSAGES = {
   'auth/too-many-requests': 'Too many attempts. Please wait a few minutes and try again.',
   'auth/network-request-failed': "You're offline. Check your internet connection and try again.",
   'auth/user-disabled': 'This account has been disabled.',
+  'auth/missing-email': 'Type your email address first.',
 };
 
 export function friendlyError(err) {
@@ -151,6 +153,8 @@ export async function joinWithInvite({ name, email, password, code }) {
 export const signIn = (email, password) => signInWithEmailAndPassword(auth, email, password);
 export const signOut = () => fbSignOut(auth);
 
+export const resetPassword = (email) => sendPasswordResetEmail(auth, email.trim());
+
 export async function updateMyName(uid, name) {
   await updateDoc(doc(db, 'members', uid), { name });
   if (auth.currentUser) await updateProfile(auth.currentUser, { displayName: name });
@@ -203,6 +207,15 @@ export async function saveTodayReport(uid, fields, { isEdit }) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Use this week's rest day to cover yesterday, so the streak continues. */
+export async function restoreStreak(uid) {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    throw friendly("You're offline. Connect to the internet to restore your streak.");
+  }
+  const yesterday = addDays(lagosDate(), -1);
+  await setDoc(doc(db, 'stats', uid), { rests: { [yesterday]: true } }, { merge: true });
 }
 
 export async function toggleWellDone(reportId, uid, alreadyReacted) {

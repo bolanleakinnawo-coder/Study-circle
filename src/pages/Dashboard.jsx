@@ -1,12 +1,54 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from '../components/Icon.jsx';
 import StatStrip from '../components/StatStrip.jsx';
 import { Avatar, EmptyState, ErrorBox, PageLoader, SkeletonRows } from '../components/ui.jsx';
 import { useApp } from '../context/AppContext.jsx';
 import { useReports } from '../lib/useReports.js';
+import { friendlyError, restoreStreak } from '../lib/api.js';
 import { firstName, formatDuration } from '../lib/format.js';
 import { greeting, longDate, timeOfDay } from '../lib/dates.js';
 import { quoteFor } from '../lib/quotes.js';
+
+function RestoreCard({ me }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const n = me.stats.streakToRestore;
+  return (
+    <section className="flex flex-col gap-3 rounded-2xl border border-[#F5D9A8] bg-[#FFF8EC] p-4">
+      <div className="flex items-start gap-3">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#FDEBC8] text-[#B45309]">
+          <Icon name="flame" size={20} />
+        </div>
+        <div>
+          <p className="font-bold text-[#7C3F06]">You missed yesterday</p>
+          <p className="text-[13px] leading-relaxed text-[#8A4B0F]">
+            Use your weekly rest day to keep your {n}-day streak. You get one every 7 days, and it doesn't count as a study day.
+          </p>
+        </div>
+      </div>
+      {error && <p className="text-[13px] font-medium text-red-700">{error}</p>}
+      <button
+        type="button"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setError('');
+          try {
+            await restoreStreak(me.id);
+          } catch (err) {
+            setError(friendlyError(err));
+          } finally {
+            setBusy(false);
+          }
+        }}
+        className="btn bg-[#B45309] text-sm text-white hover:bg-[#92400E]"
+      >
+        {busy ? 'Restoring…' : `Restore my ${n}-day streak`}
+      </button>
+    </section>
+  );
+}
 
 function TodayCard({ myReport }) {
   if (myReport) {
@@ -76,6 +118,8 @@ export default function Dashboard() {
         </h1>
         <p className="text-sm leading-relaxed text-ink-soft">{quoteFor(today)}</p>
       </section>
+
+      {me.stats.canRestore && <RestoreCard me={me} />}
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <TodayCard myReport={myReport} />

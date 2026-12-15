@@ -10,7 +10,7 @@ rules_version = '2';
 //   invites/{code}        { email, createdBy, createdAt, expiresAt, usedBy, usedAt }
 //   reports/{uid_date}    { userId, course, topic, duration, summary, difficulties,
 //                           studyDate, createdAt, updatedAt, reactedBy }
-//   stats/{uid}           { days: { "YYYY-MM-DD": minutes } }
+//   stats/{uid}           { days: { "YYYY-MM-DD": minutes }, rests: { "YYYY-MM-DD": true } }
 
 service cloud.firestore {
   match /databases/{db}/documents {
@@ -31,11 +31,17 @@ service cloud.firestore {
     function isMember() { return signedIn() && exists(memberPath(uid())); }
     function isAdmin() { return isMember() && get(memberPath(uid())).data.role == 'admin'; }
 
-    // Today's calendar date in Africa/Lagos (UTC+1, no daylight saving), "YYYY-MM-DD".
+    // Calendar dates in Africa/Lagos (UTC+1, no daylight saving), "YYYY-MM-DD".
     function pad(n) { return n < 10 ? '0' + string(n) : string(n); }
-    function today() {
-      let t = request.time + duration.value(1, 'h');
-      return string(t.year()) + '-' + pad(t.month()) + '-' + pad(t.day());
+    function dateStr(t) { return string(t.year()) + '-' + pad(t.month()) + '-' + pad(t.day()); }
+    function lagosNow() { return request.time + duration.value(1, 'h'); }
+    function today() { return dateStr(lagosNow()); }
+    function daysAgo(n) { return dateStr(lagosNow() - duration.value(n, 'd')); }
+
+    // One rest day per 7 days: none used in the 6 days before yesterday.
+    function noRecentRest(r) {
+      return !(daysAgo(2) in r) && !(daysAgo(3) in r) && !(daysAgo(4) in r)
+        && !(daysAgo(5) in r) && !(daysAgo(6) in r) && !(daysAgo(7) in r);
     }
     function todayReportId() { return uid() + '_' + today(); }
 
@@ -211,9 +217,23 @@ service cloud.firestore {
         && request.resource.data.days[today()] == getAfter(reportPath(todayReportId())).data.duration;
 
       allow update: if isMember() && memberId == uid()
-        && request.resource.data.keys().hasOnly(['days'])
-        && request.resource.data.days.diff(resource.data.days).affectedKeys().hasOnly([today()])
-        && request.resource.data.days[today()] == getAfter(reportPath(todayReportId())).data.duration;
+        && request.resource.data.keys().hasOnly(['days', 'rests'])
+        && (
+          // Recording today's minutes, together with today's report.
+          (request.resource.data.days.diff(resource.data.days).affectedKeys().hasOnly([today()])
+            && request.resource.data.days[today()] == getAfter(reportPath(todayReportId())).data.duration
+            && request.resource.data.get('rests', {}) == resource.data.get('rests', {}))
+          ||
+          // "Restore my streak": cover yesterday with the weekly rest day.
+          // Only if yesterday was missed, the day before was studied,
+          // and no rest day was used in the previous 6 days.
+          (request.resource.data.days == resource.data.days
+            && request.resource.data.rests.diff(resource.data.get('rests', {})).affectedKeys().hasOnly([daysAgo(1)])
+            && request.resource.data.rests[daysAgo(1)] == true
+            && !(daysAgo(1) in resource.data.days)
+            && (daysAgo(2) in resource.data.days)
+            && noRecentRest(resource.data.get('rests', {})))
+        );
 
       allow delete: if false;
     }

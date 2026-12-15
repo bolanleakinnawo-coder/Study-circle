@@ -51,3 +51,32 @@ test('ranking by study days with shared ranks', () => {
   ]);
   assert.deepEqual(ranked.map((r) => [r.name, r.rank]), [['B', 1], ['C', 2], ['A', 2]]);
 });
+
+test('a restored day keeps the streak alive without adding to it', () => {
+  const days = { '2026-12-10': 60, '2026-12-11': 60, '2026-12-13': 60, '2026-12-14': 60 };
+  const s = computeStats(days, '2026-12-15', { '2026-12-12': true });
+  assert.equal(s.currentStreak, 4);
+  assert.equal(s.longestStreak, 4);
+  assert.equal(s.totalStudyDays, 4);
+});
+
+test('restore is offered the day after a single missed day', () => {
+  const days = { '2026-12-12': 60, '2026-12-13': 60 };
+  const s = computeStats(days, '2026-12-15');
+  assert.equal(s.currentStreak, 0);
+  assert.equal(s.canRestore, true);
+  assert.equal(s.streakToRestore, 2);
+});
+
+test('restore is not offered after two missed days', () => {
+  const s = computeStats({ '2026-12-12': 60 }, '2026-12-15');
+  assert.equal(s.canRestore, false);
+});
+
+test('only one rest day per week', () => {
+  const days = { '2026-12-08': 60, '2026-12-10': 60, '2026-12-11': 60, '2026-12-12': 60, '2026-12-13': 60 };
+  const s = computeStats(days, '2026-12-15', { '2026-12-09': true });
+  assert.equal(s.canRestore, false);
+  const later = computeStats(days, '2026-12-15', { '2026-12-07': true });
+  assert.equal(later.canRestore, true);
+});

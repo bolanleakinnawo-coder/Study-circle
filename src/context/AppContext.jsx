@@ -32,6 +32,8 @@ export function AppProvider({ children }) {
   useEffect(() => onAuthStateChanged(auth, (u) => setUser(u)), []);
 
   // The signed-in member's own document.
+  // Only trust it once the server has confirmed it: right after joining, the app
+  // sees its own not-yet-saved write first, and the rules would still refuse reads.
   useEffect(() => {
     if (!user) {
       setMember(user === null ? null : undefined);
@@ -40,35 +42,56 @@ export function AppProvider({ children }) {
     setMember(undefined);
     return onSnapshot(
       doc(db, 'members', user.uid),
-      (snap) => setMember(snap.exists() ? { id: snap.id, ...snap.data() } : null),
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (snap.metadata.hasPendingWrites) return;
+        setMember(snap.exists() ? { id: snap.id, ...snap.data() } : null);
+      },
       () => setMember(null)
     );
   }, [user]);
 
   // Live group data: every member and their day totals (small: max 15 of each).
+  // If a listener is refused or drops, it reconnects a few seconds later instead of
+  // leaving the app stuck on "Loading".
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     if (!member) {
       setMembersRaw(null);
       setStatsRaw(null);
       return undefined;
     }
-    const unsubMembers = onSnapshot(collection(db, 'members'), (snap) =>
-      setMembersRaw(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
+    let timer;
+    const again = (err) => {
+      console.warn('StudyCircle: reconnecting group data', err?.code || err);
+      clearTimeout(timer);
+      timer = setTimeout(() => setRetry((n) => n + 1), 2500);
+    };
+    const unsubMembers = onSnapshot(
+      collection(db, 'members'),
+      (snap) => setMembersRaw(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      again
     );
-    const unsubStats = onSnapshot(collection(db, 'stats'), (snap) => {
-      const map = {};
-      snap.docs.forEach((d) => {
-        map[d.id] = d.data().days || {};
-      });
-      setStatsRaw(map);
-    });
+    const unsubStats = onSnapshot(
+      collection(db, 'stats'),
+      (snap) => {
+        const map = {};
+        snap.docs.forEach((d) => {
+          const data = d.data();
+          map[d.id] = { days: data.days || {}, rests: data.rests || {} };
+        });
+        setStatsRaw(map);
+      },
+      again
+    );
     return () => {
+      clearTimeout(timer);
       unsubMembers();
       unsubStats();
     };
-    // Only re-subscribe when the signed-in person changes.
+    // Only re-subscribe when the signed-in person changes, or to retry.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [member?.id]);
+  }, [member?.id, retry]);
 
   const members = useMemo(() => {
     if (!membersRaw || !statsRaw) return null;
@@ -76,8 +99,9 @@ export function AppProvider({ children }) {
       .map((m) => ({
         ...m,
         isMe: m.id === user?.uid,
-        days: statsRaw[m.id] || {},
-        stats: computeStats(statsRaw[m.id] || {}, today),
+        days: statsRaw[m.id]?.days || {},
+        rests: statsRaw[m.id]?.rests || {},
+        stats: computeStats(statsRaw[m.id]?.days, today, statsRaw[m.id]?.rests),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [membersRaw, statsRaw, today, user?.uid]);

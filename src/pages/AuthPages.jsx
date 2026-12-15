@@ -4,7 +4,7 @@ import Icon from '../components/Icon.jsx';
 import InstallPrompt from '../components/InstallPrompt.jsx';
 import { ErrorBox, Field, PageLoader, Spinner } from '../components/ui.jsx';
 import { useApp } from '../context/AppContext.jsx';
-import { friendlyError, getGroup, getInvite, joinWithInvite, setUpGroup, signIn, signOut } from '../lib/api.js';
+import { friendlyError, getGroup, getInvite, joinWithInvite, resetPassword, setUpGroup, signIn, signOut } from '../lib/api.js';
 import { MAX_MEMBERS } from '../config.js';
 
 function AuthShell({ title, subtitle, children, footer }) {
@@ -40,6 +40,35 @@ function validateAccount({ name, email, password }, needName = true) {
   return e;
 }
 
+const NO_AUTOCORRECT = { autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false };
+
+/** Password box with a show/hide eye button. */
+function PasswordInput({ id, value, onChange, autoComplete, invalid }) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div className="relative">
+      <input
+        id={id}
+        type={visible ? 'text' : 'password'}
+        className={`input h-[50px] pr-12 ${invalid ? 'input-error' : ''}`}
+        autoComplete={autoComplete}
+        value={value}
+        onChange={onChange}
+        {...NO_AUTOCORRECT}
+      />
+      <button
+        type="button"
+        onClick={() => setVisible((v) => !v)}
+        aria-label={visible ? 'Hide password' : 'Show password'}
+        aria-pressed={visible}
+        className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-ink-faint hover:text-ink"
+      >
+        <Icon name={visible ? 'eyeOff' : 'eye'} size={20} />
+      </button>
+    </div>
+  );
+}
+
 function AccountFields({ values, set, fieldErrors, lockedEmail }) {
   return (
     <>
@@ -50,15 +79,17 @@ function AccountFields({ values, set, fieldErrors, lockedEmail }) {
         <input
           id="email"
           type="email"
+          inputMode="email"
           className="input h-[50px]"
           autoComplete="email"
           value={values.email}
           onChange={set('email')}
           readOnly={Boolean(lockedEmail)}
+          {...NO_AUTOCORRECT}
         />
       </Field>
       <Field id="password" label="Password" hint="At least 8 characters." error={fieldErrors.password}>
-        <input id="password" type="password" className="input h-[50px]" autoComplete="new-password" value={values.password} onChange={set('password')} />
+        <PasswordInput id="password" autoComplete="new-password" value={values.password} onChange={set('password')} invalid={Boolean(fieldErrors.password)} />
       </Field>
     </>
   );
@@ -67,6 +98,7 @@ function AccountFields({ values, set, fieldErrors, lockedEmail }) {
 export function SignIn() {
   const { values, set, fieldErrors, setFieldErrors } = useFormState({ email: '', password: '' });
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [needsSetup, setNeedsSetup] = useState(false);
 
@@ -113,11 +145,37 @@ export function SignIn() {
         }}
       >
         <Field id="email" label="Email" error={fieldErrors.email}>
-          <input id="email" type="email" className="input h-[50px]" autoComplete="email" value={values.email} onChange={set('email')} />
+          <input id="email" type="email" inputMode="email" className="input h-[50px]" autoComplete="username" value={values.email} onChange={set('email')} {...NO_AUTOCORRECT} />
         </Field>
         <Field id="password" label="Password" error={fieldErrors.password}>
-          <input id="password" type="password" className="input h-[50px]" autoComplete="current-password" value={values.password} onChange={set('password')} />
+          <PasswordInput id="password" autoComplete="current-password" value={values.password} onChange={set('password')} invalid={Boolean(fieldErrors.password)} />
         </Field>
+        <button
+          type="button"
+          className="-mt-2 self-end py-1 text-[13px] font-semibold text-brand"
+          onClick={async () => {
+            setError('');
+            setNotice('');
+            const email = values.email.trim();
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+              setFieldErrors({ email: 'Type your email above, then tap "Forgot password?" again.' });
+              return;
+            }
+            try {
+              await resetPassword(email);
+              setNotice(`If ${email} has an account, a reset link is on its way. Check your inbox and spam folder.`);
+            } catch (err) {
+              setError(friendlyError(err));
+            }
+          }}
+        >
+          Forgot password?
+        </button>
+        {notice && (
+          <div role="status" className="rounded-xl border border-done-line bg-done-bg px-4 py-3 text-sm leading-relaxed text-done-dark">
+            {notice}
+          </div>
+        )}
         <ErrorBox>{error}</ErrorBox>
         <button type="submit" className="btn-primary min-h-[52px] text-base" disabled={busy}>
           {busy && <Spinner />} Sign in
